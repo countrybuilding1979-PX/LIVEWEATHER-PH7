@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>台7甲線・即時天氣</title>
+
+  <!-- PWA 與行動裝置全螢幕 Meta 設定 -->
+  <meta name="description" content="台7甲線四個固定地點即時氣溫、濕度、體感溫度與天氣監測" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="台7甲天氣" />
+
+  <!-- 字型載入：Inter（數字與英數）+ Noto Sans TC（繁體中文） -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '"Noto Sans TC"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+</head>
+<body class="min-h-[100dvh] bg-gradient-to-br from-slate-950 via-[#0f172a] to-indigo-950 text-slate-100 font-sans antialiased selection:bg-sky-500/30 flex flex-col">
+
+  <!-- 主容器：適配手機直向 375px 至電腦寬螢幕，並支援安全區域（Safe Area） -->
+  <div class="w-full max-w-3xl mx-auto flex-1 flex flex-col px-3 py-3 sm:px-6 sm:py-6">
+
+    <!-- 頂部標題列 -->
+    <header class="rounded-2xl sm:rounded-3xl bg-white/[0.05] backdrop-blur-xl border border-white/10 px-3.5 py-3 sm:px-5 sm:py-4 shadow-lg mb-3 sm:mb-5">
+      <div class="flex items-center justify-between gap-2">
+        <!-- 標題與狀態指示燈 -->
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span id="status-dot" class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] shrink-0"></span>
+            <h1 class="text-base sm:text-xl font-bold tracking-tight text-white truncate">台7甲線・即時天氣</h1>
+          </div>
+          <!-- 更新時間與倒數計時 -->
+          <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] sm:text-xs text-slate-400 tabular-nums">
+            <span>上次更新：<strong id="last-updated" class="text-slate-200 font-semibold">--:--:--</strong></span>
+            <span class="text-slate-600 hidden sm:inline">|</span>
+            <span>下次更新：<strong id="countdown" class="text-sky-300 font-semibold">30:00</strong></span>
+          </div>
+        </div>
+
+        <!-- 手動更新按鈕（含旋轉動畫與足夠觸控面積） -->
+        <button
+          id="refresh-btn"
+          type="button"
+          aria-label="手動更新天氣資料"
+          class="shrink-0 inline-flex items-center gap-1.5 rounded-xl sm:rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 active:scale-95 border border-sky-400/30 text-sky-200 px-3 py-2.5 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <svg id="refresh-icon" class="w-4 h-4 sm:w-4 sm:h-4 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          <span class="hidden sm:inline">手動更新</span>
+        </button>
+      </div>
+
+      <!-- 離線 / 快取提示條（預設隱藏） -->
+      <div
+        id="offline-banner"
+        class="hidden mt-2.5 rounded-xl bg-amber-500/15 border border-amber-400/30 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <svg class="w-4 h-4 shrink-0 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span id="offline-banner-text" class="truncate">離線模式・顯示快取資料</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主體內容：嚴格 2×2 網格卡片佈局 -->
+    <main class="flex-1 flex flex-col justify-center">
+      <section
+        id="weather-grid"
+        aria-label="四個固定地點即時天氣卡片"
+        class="grid grid-cols-2 gap-2.5 sm:gap-4 w-full"
+      >
+        <!-- 由 JavaScript 動態渲染 4 張天氣卡片 -->
+      </section>
+    </main>
+
+    <!-- 頁尾資訊 -->
+    <footer class="mt-4 sm:mt-6 pt-2 text-center text-[11px] sm:text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-1 px-1">
+      <span>資料來源：Open-Meteo 免費即時氣象 API</span>
+      <span>每 30 分鐘自動更新・支援加入主畫面</span>
+    </footer>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 台7甲線・即時天氣 PWA 核心腳本
+     * 功能：
+     * 1. 平行抓取四個固定地點之 Open-Meteo 即時天氣資料
+     * 2. 完整 WMO 天氣代碼轉繁體中文與日夜間 SVG 圖示
+     * 3. 每 30 分鐘自動更新 + 倒數計時 + 背景切回（visibilitychange）檢查刷新
+     * 4. localStorage 離線快取與斷網提示
+     * 5. 動態注入 Data URI Manifest 與 SVG App Icon（免 Base64）
+     * ============================================================================
+     */
+
+    // 1. 四個固定地點設定
+    const LOCATIONS = [
+      {
+        id: 'nanshan',
+        fullName: '台灣中油 宜蘭南山站',
+        shortName: '中油 宜蘭南山站',
+        elevation: '1,150m',
+        lat: 24.4426,
+        lon: 121.3788,
+      },
+      {
+        id: 'siyuan',
+        fullName: '思源亭(思源埡口)',
+        shortName: '思源亭(思源埡口)',
+        elevation: '1,948m',
+        lat: 24.3948,
+        lon: 121.3524,
+      },
+      {
+        id: 'wuling',
+        fullName: '雪霸國家公園武陵遊客中心',
+        shortName: '武陵遊客中心',
+        elevation: '1,750m',
+        lat: 24.3536,
+        lon: 121.3095,
+      },
+      {
+        id: 'lishan',
+        fullName: '梨山賓館',
+        shortName: '梨山賓館',
+        elevation: '1,935m',
+        lat: 24.2546,
+        lon: 121.2498,
+      },
+    ];
+
+    // 常數設定
+    const UPDATE_INTERVAL_SEC = 1800; // 30 分鐘 = 1800 秒
+    const UPDATE_INTERVAL_MS = UPDATE_INTERVAL_SEC * 1000;
+    const CACHE_KEY = 'hwy7a_weather_cache_v1';
+    const LOW_TEMP_THRESHOLD = 5.0; // 低溫提示門檻（°C）
+
+    // 應用程式狀態
+    const state = {
+      isLoading: false,
+      isOfflineMode: false,
+      lastUpdatedMs: null,
+      weatherMap: {}, // { [locationId]: { temperature, humidity, apparent, weatherCode, isDay } }
+    };
+
+    // DOM 元素參照
+    const dom = {
+      grid: document.getElementById('weather-grid'),
+      lastUpdated: document.getElementById('last-updated'),
+      countdown: document.getElementById('countdown'),
+      refreshBtn: document.getElementById('refresh-btn'),
+      refreshIcon: document.getElementById('refresh-icon'),
+      statusDot: document.getElementById('status-dot'),
+      offlineBanner: document.getElementById('offline-banner'),
+      offlineBannerText: document.getElementById('offline-banner-text'),
+    };
+
+    /**
+     * 動態建立 PWA Manifest 與 SVG App Icon（使用 URL-encoded Data URI）
+     */
+    function initPwaMetadata() {
+      try {
+        const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#0f172a"/>
+              <stop offset="100%" stop-color="#1e3a8a"/>
+            </linearGradient>
+            <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#fde047"/>
+              <stop offset="100%" stop-color="#f97316"/>
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+          <circle cx="318" cy="176" r="68" fill="url(#sun)"/>
+          <path d="M132 344h236a68 68 0 0 0 12-135 96 96 0 0 0-186-22 72 72 0 0 0-62 157z" fill="#e2e8f0"/>
+          <path d="M96 404l92-104 68 72 56-56 104 88H96z" fill="#38bdf8" opacity="0.85"/>
+        </svg>`;
+
+        const iconDataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconSvg)}`;
+
+        // 注入瀏覽器頁籤圖示與 iOS 主畫面圖示
+        const iconLink = document.createElement('link');
+        iconLink.rel = 'icon';
+        iconLink.type = 'image/svg+xml';
+        iconLink.href = iconDataUri;
+        document.head.appendChild(iconLink);
+
+        const appleIconLink = document.createElement('link');
+        appleIconLink.rel = 'apple-touch-icon';
+        appleIconLink.href = iconDataUri;
+        document.head.appendChild(appleIconLink);
+
+        // 動態產生 Web App Manifest
+        const manifest = {
+          name: '台7甲線・即時天氣',
+          short_name: '台7甲天氣',
+          description: '南山、思源埡口、武陵、梨山即時天氣監測',
+          start_url: window.location.href,
+          display: 'standalone',
+          background_color: '#0b1120',
+          theme_color: '#0b1120',
+          orientation: 'portrait',
+          icons: [
+            {
+              src: iconDataUri,
+              sizes: '512x512',
+              type: 'image/svg+xml',
+              purpose: 'any maskable',
+            },
+          ],
+        };
+
+        const manifestUri = `data:application/manifest+json;charset=utf-8,${encodeURIComponent(JSON.stringify(manifest))}`;
+        const manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = manifestUri;
+        document.head.appendChild(manifestLink);
+      } catch (err) {
+        console.warn('PWA Metadata 初始化略過：', err);
+      }
+    }
+
+    /**
+     * 將 Open-Meteo WMO weather_code 轉譯為繁體中文敘述與圖示類型
+     * @param {number} code - WMO 天氣代碼
+     * @returns {{ text: string, icon: string }}
+     */
+    function decodeWmoCode(code) {
+      const map = {
+        0: { text: '晴朗', icon: 'clear' },
+        1: { text: '大致晴朗', icon: 'mostly-clear' },
+        2: { text: '晴時多雲', icon: 'partly-cloudy' },
+        3: { text: '陰天', icon: 'overcast' },
+        45: { text: '起霧', icon: 'fog' },
+        48: { text: '霧淞結霜', icon: 'fog' },
+        51: { text: '微毛毛雨', icon: 'drizzle' },
+        53: { text: '毛毛雨', icon: 'drizzle' },
+        55: { text: '濃毛毛雨', icon: 'drizzle' },
+        56: { text: '凍毛毛雨', icon: 'drizzle' },
+        57: { text: '強凍毛毛雨', icon: 'drizzle' },
+        61: { text: '小雨', icon: 'rain' },
+        63: { text: '中雨', icon: 'rain' },
+        65: { text: '大雨', icon: 'heavy-rain' },
+        66: { text: '輕凍雨', icon: 'rain' },
+        67: { text: '強凍雨', icon: 'heavy-rain' },
+        71: { text: '小雪', icon: 'snow' },
+        73: { text: '中雪', icon: 'snow' },
+        75: { text: '大雪', icon: 'snow' },
+        77: { text: '雪粒', icon: 'snow' },
+        80: { text: '短暫陣雨', icon: 'rain' },
+        81: { text: '陣雨', icon: 'rain' },
+        82: { text: '大雷陣雨', icon: 'heavy-rain' },
+        85: { text: '短暫陣雪', icon: 'snow' },
+        86: { text: '大陣雪', icon: 'snow' },
+        95: { text: '雷雨', icon: 'thunder' },
+        96: { text: '雷雨伴冰雹', icon: 'thunder' },
+        99: { text: '強雷雨冰雹', icon: 'thunder' },
+      };
+      return map[code] || { text: '多雲', icon: 'overcast' };
+    }
+
+    /**
+     * 根據圖示類型與日夜狀態（is_day）產出清晰的內嵌 SVG 天氣圖示
+     * @param {string} iconType
+     * @param {number} isDay - 1 為白天，0 為夜間
+     * @returns {string} SVG 字串
+     */
+    function getWeatherIconSvg(iconType, isDay) {
+      const day = isDay === 1;
+      const cls = 'w-9 h-9 sm:w-12 sm:h-12 shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]';
+
+      switch (iconType) {
+        case 'clear':
+          return day
+            ? `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+                <circle cx="32" cy="32" r="13" fill="#FBBF24"/>
+                <g stroke="#FDE047" stroke-width="3.5" stroke-linecap="round">
+                  <line x1="32" y1="8" x2="32" y2="13"/>
+                  <line x1="32" y1="51" x2="32" y2="56"/>
+                  <line x1="8" y1="32" x2="13" y2="32"/>
+                  <line x1="51" y1="32" x2="56" y2="32"/>
+                  <line x1="15" y1="15" x2="18.6" y2="18.6"/>
+                  <line x1="45.4" y1="45.4" x2="49" y2="49"/>
+                  <line x1="49" y1="15" x2="45.4" y2="18.6"/>
+                  <line x1="18.6" y1="45.4" x2="15" y2="49"/>
+                </g>
+              </svg>`
+            : `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+                <path d="M42.5 39.5A16 16 0 0 1 24.5 21.5a16 16 0 0 1 1.6-7A17 17 0 1 0 49.5 37.9a16 16 0 0 1-7 1.6z" fill="#E2E8F0"/>
+                <circle cx="44" cy="18" r="2" fill="#FDE047"/>
+                <circle cx="51" cy="25" r="1.5" fill="#93C5FD"/>
+              </svg>`;
+
+        case 'mostly-clear':
+        case 'partly-cloudy':
+          return day
+            ? `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+                <circle cx="25" cy="24" r="10" fill="#FBBF24"/>
+                <g stroke="#FDE047" stroke-width="2.8" stroke-linecap="round">
+                  <line x1="25" y1="8" x2="25" y2="11"/>
+                  <line x1="9" y1="24" x2="12" y2="24"/>
+                  <line x1="13.7" y1="12.7" x2="15.8" y2="14.8"/>
+                  <line x1="36.3" y1="12.7" x2="34.2" y2="14.8"/>
+                </g>
+                <path d="M22 48h24a10 10 0 0 0 2-19.8A13.5 13.5 0 0 0 22.3 25 10.5 10.5 0 0 0 22 48z" fill="#E2E8F0"/>
+              </svg>`
+            : `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+                <path d="M30 27a10.5 10.5 0 0 1-11.5-11.5A11 11 0 1 0 33 28.5a10.5 10.5 0 0 1-3-1.5z" fill="#CBD5E1"/>
+                <path d="M22 49h24a10 10 0 0 0 2-19.8A13.5 13.5 0 0 0 22.3 26 10.5 10.5 0 0 0 22 49z" fill="#94A3B8"/>
+              </svg>`;
+
+        case 'overcast':
+          return `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+            <path d="M18 46h28a11 11 0 0 0 2-21.8A15 15 0 0 0 19.5 21 11.5 11.5 0 0 0 18 46z" fill="#CBD5E1"/>
+          </svg>`;
+
+        case 'fog':
+          return `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+            <path d="M18 35h28a9.5 9.5 0 0 0 1.8-18.8A13 13 0 0 0 22.5 14 10 10 0 0 0 18 35z" fill="#CBD5E1"/>
+            <g stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round">
+              <line x1="14" y1="42" x2="50" y2="42"/>
+              <line x1="20" y1="49" x2="44" y2="49"/>
+            </g>
+          </svg>`;
+
+        case 'drizzle':
+          return `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+            <path d="M18 38h28a10 10 0 0 0 1.8-19.8A13.5 13.5 0 0 0 21.8 15 10.5 10.5 0 0 0 18 38z" fill="#CBD5E1"/>
+            <g stroke="#38BDF8" stroke-width="3" stroke-linecap="round">
+              <line x1="24" y1="44" x2="22" y2="50"/>
+              <line x1="34" y1="44" x2="32" y2="50"/>
+              <line x1="44" y1="44" x2="42" y2="50"/>
+            </g>
+          </svg>`;
+
+        case 'rain':
+        case 'heavy-rain':
+          return `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+            <path d="M18 37h28a10 10 0 0 0 1.8-19.8A13.5 13.5 0 0 0 21.8 14 10.5 10.5 0 0 0 18 37z" fill="#94A3B8"/>
+            <g stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round">
+              <line x1="22" y1="42" x2="18" y2="52"/>
+              <line x1="33" y1="42" x2="29" y2="54"/>
+              <line x1="44" y1="42" x2="40" y2="52"/>
+            </g>
+          </svg>`;
+
+        case 'snow':
+          return `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+            <path d="M18 37h28a10 10 0 0 0 1.8-19.8A13.5 13.5 0 0 0 21.8 14 10.5 10.5 0 0 0 18 37z" fill="#E2E8F0"/>
+            <g fill="#7DD3FC">
+              <circle cx="22" cy="46" r="2.8"/>
+              <circle cx="32" cy="50" r="2.8"/>
+              <circle cx="42" cy="46" r="2.8"/>
+            </g>
+          </svg>`;
+
+        case 'thunder':
+          return `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+            <path d="M18 36h28a10 10 0 0 0 1.8-19.8A13.5 13.5 0 0 0 21.8 13 10.5 10.5 0 0 0 18 36z" fill="#94A3B8"/>
+            <polygon points="34,36 25,48 32,48 29,57 40,44 33,44" fill="#FACC15"/>
+          </svg>`;
+
+        default:
+          return `<svg class="${cls}" viewBox="0 0 64 64" fill="none">
+            <path d="M18 46h28a11 11 0 0 0 2-21.8A15 15 0 0 0 19.5 21 11.5 11.5 0 0 0 18 46z" fill="#CBD5E1"/>
+          </svg>`;
+      }
+    }
+
+    /**
+     * 格式化時間為 HH:MM:SS（台北時區）
+     */
+    function formatTimeHHMMSS(ms) {
+      if (!ms) return '--:--:--';
+      const d = new Date(ms);
+      return d.toLocaleTimeString('zh-TW', {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+    }
+
+    /**
+     * 格式化剩餘秒數為 MM:SS
+     */
+    function formatCountdownMMSS(totalSeconds) {
+      const clamped = Math.max(0, Math.floor(totalSeconds));
+      const m = String(Math.floor(clamped / 60)).padStart(2, '0');
+      const s = String(clamped % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    /**
+     * 讀取 localStorage 快取
+     */
+    function loadCache() {
+      try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.weatherMap && parsed.lastUpdatedMs) {
+          return parsed;
+        }
+        return null;
+      } catch (err) {
+        console.warn('讀取快取失敗：', err);
+        return null;
+      }
+    }
+
+    /**
+     * 儲存最新資料至 localStorage
+     */
+    function saveCache(weatherMap, lastUpdatedMs) {
+      try {
+        localStorage.setItem(
+          CACHE_KEY,
+          JSON.stringify({ weatherMap, lastUpdatedMs })
+        );
+      } catch (err) {
+        console.warn('儲存快取失敗：', err);
+      }
+    }
+
+    /**
+     * 控制載入中按鈕動畫狀態
+     */
+    function setLoadingUI(loading) {
+      state.isLoading = loading;
+      dom.refreshBtn.disabled = loading;
+      if (loading) {
+        dom.refreshIcon.classList.add('animate-spin');
+      } else {
+        dom.refreshIcon.classList.remove('animate-spin');
+      }
+    }
+
+    /**
+     * 控制離線 / 錯誤橫幅與頂部狀態燈號
+     */
+    function setOfflineBanner(visible, message = '離線模式・顯示快取資料') {
+      state.isOfflineMode = visible;
+      if (visible) {
+        dom.offlineBannerText.textContent = message;
+        dom.offlineBanner.classList.remove('hidden');
+        dom.statusDot.className = 'inline-block w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)] shrink-0';
+      } else {
+        dom.offlineBanner.classList.add('hidden');
+        dom.statusDot.className = 'inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] shrink-0';
+      }
+    }
+
+    /**
+     * 渲染四張 2×2 卡片（支援初次載入骨架屏與實際數值顯示）
+     */
+    function renderCards() {
+      const html = LOCATIONS.map((loc) => {
+        const data = state.weatherMap[loc.id];
+
+        // 尚未有資料時的載入中卡片骨架
+        if (!data) {
+          return `
+            <article class="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-white/[0.06] backdrop-blur-xl border border-white/10 p-3 sm:p-5 flex flex-col justify-between min-h-[195px] sm:min-h-[245px] shadow-xl">
+              <div>
+                <h2 class="text-sm sm:text-lg font-bold text-white leading-snug truncate" title="${loc.fullName}">
+                  <span class="sm:hidden">${loc.shortName}</span>
+                  <span class="hidden sm:inline">${loc.fullName}</span>
+                </h2>
+                <div class="mt-1.5 flex items-center gap-1.5">
+                  <span class="inline-flex items-center rounded-full bg-sky-500/15 border border-sky-400/25 px-2 py-0.5 text-[10px] sm:text-xs font-medium text-sky-300 tabular-nums">${loc.elevation}</span>
+                </div>
+              </div>
+              <div class="my-4 flex items-center justify-between animate-pulse">
+                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/10"></div>
+                <div class="h-9 sm:h-12 w-20 sm:w-28 rounded-xl bg-white/10"></div>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5 pt-2.5 border-t border-white/10 animate-pulse">
+                <div class="h-8 rounded-lg bg-white/5"></div>
+                <div class="h-8 rounded-lg bg-white/5"></div>
+              </div>
+            </article>
+          `;
+        }
+
+        const wmo = decodeWmoCode(data.weatherCode);
+        const iconSvg = getWeatherIconSvg(wmo.icon, data.isDay);
+        const tempStr = Number(data.temperature).toFixed(1);
+        const apparentStr = Number(data.apparent).toFixed(1);
+        const humidityStr = Math.round(Number(data.humidity));
+        const isLowTemp = Number(data.temperature) < LOW_TEMP_THRESHOLD;
+
+        // 低溫時的卡片邊框微光強化
+        const cardBorderClass = isLowTemp
+          ? 'border-cyan-400/35 shadow-[0_8px_30px_rgba(34,211,238,0.12)]'
+          : 'border-white/10 shadow-xl';
+
+        return `
+          <article class="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-white/[0.06] hover:bg-white/[0.08] backdrop-blur-xl border ${cardBorderClass} p-3 sm:p-5 flex flex-col justify-between min-h-[195px] sm:min-h-[245px] transition-colors duration-300">
+            <!-- 頂部：地點名稱 + 海拔與低溫提示標籤 -->
+            <div>
+              <h2 class="text-[13px] sm:text-lg font-bold text-white leading-snug tracking-tight truncate" title="${loc.fullName}">
+                <span class="sm:hidden">${loc.shortName}</span>
+                <span class="hidden sm:inline">${loc.fullName}</span>
+              </h2>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1 sm:gap-1.5">
+                <span class="inline-flex items-center rounded-full bg-sky-500/15 border border-sky-400/25 px-2 py-0.5 text-[10px] sm:text-xs font-medium text-sky-300 tabular-nums">
+                  ${loc.elevation}
+                </span>
+                ${
+                  isLowTemp
+                    ? `<span class="inline-flex items-center gap-0.5 rounded-full bg-cyan-500/20 border border-cyan-300/40 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-xs font-semibold text-cyan-200">
+                        <svg class="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                          <line x1="12" y1="2" x2="12" y2="22"/>
+                          <line x1="2" y1="12" x2="22" y2="12"/>
+                          <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
+                          <line x1="19.07" y1="4.93" x2="4.93" y2="19.07"/>
+                        </svg>
+                        低溫
+                      </span>`
+                    : ''
+                }
+              </div>
+            </div>
+
+            <!-- 中段：天氣圖示 + 醒目氣溫 + 繁體中文天氣敘述 -->
+            <div class="my-3 sm:my-4">
+              <div class="flex items-center justify-between gap-1">
+                ${iconSvg}
+                <div class="text-right min-w-0">
+                  <div class="flex items-baseline justify-end tabular-nums">
+                    <span class="text-3xl sm:text-5xl font-extrabold tracking-tight ${isLowTemp ? 'text-cyan-200' : 'text-white'}">${tempStr}</span>
+                    <span class="text-sm sm:text-xl font-semibold text-slate-400 ml-0.5">°C</span>
+                  </div>
+                </div>
+              </div>
+              <p class="mt-1.5 text-xs sm:text-sm font-medium text-slate-300 truncate text-right">
+                ${wmo.text}
+              </p>
+            </div>
+
+            <!-- 底部：並列顯示體感溫度與相對濕度 -->
+            <div class="grid grid-cols-2 gap-1.5 sm:gap-3 pt-2.5 sm:pt-3 border-t border-white/10">
+              <div class="rounded-xl bg-white/[0.04] px-2 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] sm:text-xs text-slate-400 leading-none">體感</div>
+                <div class="mt-1 text-xs sm:text-base font-bold text-slate-100 tabular-nums leading-none">
+                  ${apparentStr}<span class="text-[10px] sm:text-xs font-normal text-slate-400 ml-0.5">°C</span>
+                </div>
+              </div>
+              <div class="rounded-xl bg-white/[0.04] px-2 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] sm:text-xs text-slate-400 leading-none">濕度</div>
+                <div class="mt-1 text-xs sm:text-base font-bold text-sky-200 tabular-nums leading-none">
+                  ${humidityStr}<span class="text-[10px] sm:text-xs font-normal text-slate-400 ml-0.5">%</span>
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      dom.grid.innerHTML = html;
+    }
+
+    /**
+     * 抓取單一地點 Open-Meteo 即時氣象資料（含 12 秒逾時保護）
+     */
+    async function fetchLocationWeather(loc) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day&timezone=Asia%2FTaipei`;
+
+      try {
+        const res = await fetch(url, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const json = await res.json();
+        if (!json.current) {
+          throw new Error('回傳資料缺少 current 欄位');
+        }
+        return {
+          id: loc.id,
+          temperature: json.current.temperature_2m,
+          humidity: json.current.relative_humidity_2m,
+          apparent: json.current.apparent_temperature,
+          weatherCode: json.current.weather_code,
+          isDay: json.current.is_day,
+        };
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    /**
+     * 平行發送四個 API 請求並更新畫面與快取
+     */
+    async function fetchAllWeather() {
+      if (state.isLoading) return;
+      setLoadingUI(true);
+
+      try {
+        // 平行發送四個地點請求
+        const results = await Promise.all(LOCATIONS.map(fetchLocationWeather));
+
+        const nextMap = {};
+        results.forEach((item) => {
+          nextMap[item.id] = item;
+        });
+
+        const now = Date.now();
+        state.weatherMap = nextMap;
+        state.lastUpdatedMs = now;
+
+        // 寫入本機快取並更新畫面
+        saveCache(nextMap, now);
+        dom.lastUpdated.textContent = formatTimeHHMMSS(now);
+        setOfflineBanner(false);
+        renderCards();
+        updateCountdownDisplay();
+      } catch (err) {
+        console.error('氣象資料更新失敗：', err);
+
+        // 嘗試回退至本機快取資料
+        const cached = loadCache();
+        if (cached) {
+          state.weatherMap = cached.weatherMap;
+          state.lastUpdatedMs = cached.lastUpdatedMs;
+          dom.lastUpdated.textContent = formatTimeHHMMSS(cached.lastUpdatedMs);
+          setOfflineBanner(true, '離線模式・顯示快取資料');
+          renderCards();
+        } else {
+          setOfflineBanner(true, '無法連線至氣象伺服器，請確認網路後點擊右上角重試');
+        }
+      } finally {
+        setLoadingUI(false);
+      }
+    }
+
+    /**
+     * 每秒更新倒數計時器，倒數歸零時自動觸發刷新
+     */
+    function updateCountdownDisplay() {
+      if (!state.lastUpdatedMs) {
+        dom.countdown.textContent = formatCountdownMMSS(UPDATE_INTERVAL_SEC);
+        return;
+      }
+
+      const elapsedMs = Date.now() - state.lastUpdatedMs;
+      const remainingSec = Math.ceil((UPDATE_INTERVAL_MS - elapsedMs) / 1000);
+
+      if (remainingSec <= 0) {
+        dom.countdown.textContent = '00:00';
+        // 若網路正常且非載入中，自動更新
+        if (!state.isLoading && navigator.onLine !== false) {
+          fetchAllWeather();
+        }
+      } else {
+        dom.countdown.textContent = formatCountdownMMSS(remainingSec);
+      }
+    }
+
+    /**
+     * 初始化應用程式
+     */
+    function initApp() {
+      initPwaMetadata();
+
+      // 先檢查是否有舊快取可立即顯示，提升開啟速度
+      const cached = loadCache();
+      if (cached) {
+        state.weatherMap = cached.weatherMap;
+        state.lastUpdatedMs = cached.lastUpdatedMs;
+        dom.lastUpdated.textContent = formatTimeHHMMSS(cached.lastUpdatedMs);
+      }
+
+      // 繪製初始畫面（骨架或快取）
+      renderCards();
+
+      // 綁定手動更新按鈕
+      dom.refreshBtn.addEventListener('click', () => {
+        fetchAllWeather();
+      });
+
+      // 監聽視窗切回前景事件：若距離上次更新已超過 30 分鐘，立即自動刷新
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          const isExpired = !state.lastUpdatedMs || (Date.now() - state.lastUpdatedMs >= UPDATE_INTERVAL_MS);
+          if (isExpired) {
+            fetchAllWeather();
+          } else {
+            updateCountdownDisplay();
+          }
+        }
+      });
+
+      // 監聽網路恢復事件：若原本處於離線模式，自動重新抓取
+      window.addEventListener('online', () => {
+        if (state.isOfflineMode) {
+          fetchAllWeather();
+        }
+      });
+
+      window.addEventListener('offline', () => {
+        setOfflineBanner(true, '離線模式・顯示快取資料');
+      });
+
+      // 啟動每秒倒數計時器
+      setInterval(updateCountdownDisplay, 1000);
+
+      // 啟動後立即抓取最新即時資料
+      fetchAllWeather();
+    }
+
+    // 啟動應用程式
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
